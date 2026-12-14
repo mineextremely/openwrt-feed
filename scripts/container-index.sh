@@ -76,6 +76,24 @@ if [ "$FMT" = "opkg" ]; then
 else
   [ -s /tmp/private-key.pem ] || { echo "PRIVATE_KEY is empty" >&2; exit 1; }
 
+  # apk derives the download URL from the package name and the version stored
+  # in the package metadata: <name>-<version>.apk.  Release assets do not
+  # always use that spelling (for example, the metadata version may contain
+  # '~' where the asset name uses '.'), so rename every package to the
+  # canonical filename apk will request.
+  for pkg in ./*.apk; do
+    canonical="$(
+      apk adbdump --format json "$pkg" |
+        python3 -c 'import json, sys; info = json.load(sys.stdin)["info"]; print(info["name"] + "-" + info["version"] + ".apk")'
+    )"
+    base="${pkg#./}"
+    if [ "$base" != "$canonical" ]; then
+      [ ! -e "$canonical" ] || { echo "duplicate package $canonical" >&2; exit 1; }
+      echo "rename $base -> $canonical"
+      mv "$pkg" "$canonical"
+    fi
+  done
+
   apk mkndx \
     --root /builder \
     --keys-dir /builder \
